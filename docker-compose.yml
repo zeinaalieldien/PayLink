@@ -1,0 +1,39 @@
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: paylink-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: paylink_db
+      MYSQL_USER: paylink_user
+      MYSQL_PASSWORD: paylink123
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: paylink-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/paylink_db
+      DB_USERNAME: paylink_user
+      DB_PASSWORD: paylink123
+
+    ports:
+      - "8080:8080"
+
+volumes:
+  mysql_data:
