@@ -80,6 +80,9 @@ public class Payment {
 	@Column(name = "failure_reason", length = 500)
 	private String failureReason;
 
+	@Column(name = "timed_out_at")
+	private Instant timedOutAt;
+
 	@Column(name = "funds_held", nullable = false)
 	private boolean fundsHeld = false;
 
@@ -107,6 +110,15 @@ public class Payment {
 
 	@Column(name = "next_retry_at")
 	private Instant nextRetryAt;
+
+	@Column(name = "retry_lease_until")
+	private Instant retryLeaseUntil;
+
+	@Column(name = "reconciliation_required", nullable = false)
+	private boolean reconciliationRequired = false;
+
+	@Column(name = "escalated_at")
+	private Instant escalatedAt;
 
 	@Version
 	@Column(name = "version", nullable = false)
@@ -253,6 +265,8 @@ public class Payment {
 				}
 				this.failureReason = null;
 				this.nextRetryAt = null;
+				this.retryLeaseUntil = null;
+				this.reconciliationRequired = false;
 			}
 			return changed;
 		} catch (RuntimeException ex) {
@@ -273,6 +287,8 @@ public class Payment {
 		if (changed) {
 			this.failureReason = trimToNull(failureReason);
 			this.nextRetryAt = null;
+			this.retryLeaseUntil = null;
+			this.reconciliationRequired = false;
 		}
 		return changed;
 	}
@@ -282,10 +298,19 @@ public class Payment {
 	 * Duplicate updates while already UNKNOWN update retry tracking without touching funds and return false.
 	 */
 	public boolean markUnknown(String reason, Instant nextRetryAt) {
+		return markUnknown(reason, nextRetryAt, Instant.now());
+	}
+
+	/**
+	 * Transitions to UNKNOWN on timeout/uncertain response using an explicit timestamp, keeping held funds intact.
+	 */
+	public boolean markUnknown(String reason, Instant nextRetryAt, Instant occurredAt) {
+		Instant effectiveTime = occurredAt != null ? occurredAt : Instant.now();
 		if (this.status == PaymentStatus.UNKNOWN) {
 			this.retryCount += 1;
-			this.lastRetryAt = Instant.now();
+			this.lastRetryAt = effectiveTime;
 			this.nextRetryAt = nextRetryAt;
+			this.retryLeaseUntil = null;
 			if (reason != null && !reason.isBlank()) {
 				this.failureReason = reason.trim();
 			}
@@ -293,10 +318,33 @@ public class Payment {
 		}
 		boolean changed = applyTransition(PaymentStatus.UNKNOWN);
 		if (changed) {
+			if (this.timedOutAt == null) {
+				this.timedOutAt = effectiveTime;
+			}
 			this.failureReason = trimToNull(reason);
 			this.nextRetryAt = nextRetryAt;
+			this.retryLeaseUntil = null;
 		}
 		return changed;
+	}
+
+	/**
+	 * Marks an UNKNOWN payment as exhausted/unsupported for automated retries and escalates it for reconciliation
+	 * while keeping held funds intact.
+	 */
+	public void markEscalatedForReconciliation(String reason, Instant escalatedAt) {
+		if (this.status != PaymentStatus.UNKNOWN) {
+			throw new com.paylink.paylink.payment.exception.InvalidPaymentTransitionException(
+					"Only UNKNOWN payments can be escalated for reconciliation; current status=" + this.status
+			);
+		}
+		this.reconciliationRequired = true;
+		this.escalatedAt = escalatedAt != null ? escalatedAt : Instant.now();
+		this.nextRetryAt = null;
+		this.retryLeaseUntil = null;
+		if (reason != null && !reason.isBlank()) {
+			this.failureReason = reason.trim();
+		}
 	}
 
 	/**
@@ -475,6 +523,14 @@ public class Payment {
 		this.failureReason = failureReason;
 	}
 
+	public Instant getTimedOutAt() {
+		return timedOutAt;
+	}
+
+	public void setTimedOutAt(Instant timedOutAt) {
+		this.timedOutAt = timedOutAt;
+	}
+
 	public boolean isFundsHeld() {
 		return fundsHeld;
 	}
@@ -537,6 +593,30 @@ public class Payment {
 
 	public void setNextRetryAt(Instant nextRetryAt) {
 		this.nextRetryAt = nextRetryAt;
+	}
+
+	public Instant getRetryLeaseUntil() {
+		return retryLeaseUntil;
+	}
+
+	public void setRetryLeaseUntil(Instant retryLeaseUntil) {
+		this.retryLeaseUntil = retryLeaseUntil;
+	}
+
+	public boolean isReconciliationRequired() {
+		return reconciliationRequired;
+	}
+
+	public void setReconciliationRequired(boolean reconciliationRequired) {
+		this.reconciliationRequired = reconciliationRequired;
+	}
+
+	public Instant getEscalatedAt() {
+		return escalatedAt;
+	}
+
+	public void setEscalatedAt(Instant escalatedAt) {
+		this.escalatedAt = escalatedAt;
 	}
 
 	public long getVersion() {

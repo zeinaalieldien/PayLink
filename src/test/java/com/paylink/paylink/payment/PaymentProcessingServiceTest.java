@@ -247,6 +247,8 @@ class PaymentProcessingServiceTest {
 		Payment held = cloneWithStatus(initiated, PaymentStatus.FUNDS_HELD, true, null);
 		Payment sent = cloneWithStatus(held, PaymentStatus.SENT_TO_BILLER, true, null);
 		Payment unknown = cloneWithStatus(sent, PaymentStatus.UNKNOWN, true, null);
+		unknown.setTimedOutAt(NOW);
+		unknown.setNextRetryAt(NOW.plusSeconds(60));
 
 		when(paymentLifecycleService.createPayment(any(), any(), any(), any(), any(), eq("idem-to"), anyString())).thenReturn(new PaymentCreationResult(initiated, true));
 		when(paymentLifecycleService.holdFunds(initiated.getPaymentId(), customerId)).thenReturn(held);
@@ -263,6 +265,10 @@ class PaymentProcessingServiceTest {
 
 		assertThat(response.status()).isEqualTo(PaymentStatus.UNKNOWN);
 		assertThat(response.fundsHeld()).isTrue();
+		assertThat(response.statusMessage()).contains("still being processed");
+		assertThat(response.timedOutAt()).isEqualTo(NOW);
+		assertThat(response.nextRetryAt()).isEqualTo(NOW.plusSeconds(60));
+		verify(billerGateway, times(1)).submitPayment(any());
 		verify(paymentLifecycleService, never()).markFailed(any(), any(), anyString());
 		verify(paymentLifecycleService, never()).refundFailedPayment(any(), any(), anyString());
 		verify(paymentLifecycleService, never()).markCompleted(any(), any(), anyString());

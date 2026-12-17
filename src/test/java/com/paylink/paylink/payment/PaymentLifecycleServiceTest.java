@@ -182,12 +182,15 @@ class PaymentLifecycleServiceTest {
 		assertThat(payment.getStatus()).isEqualTo(PaymentStatus.UNKNOWN);
 		assertThat(payment.isFundsHeld()).isTrue();
 		assertThat(payment.getRetryCount()).isZero();
+		Instant initialTimedOutAt = payment.getTimedOutAt();
+		assertThat(initialTimedOutAt).isNotNull();
 
 		// Retry update while UNKNOWN increments retry count and keeps hold
 		lifecycleService.markUnknown(paymentId, customerId, "Retry 1 still timeout", Instant.now().plusSeconds(300));
 		assertThat(payment.getStatus()).isEqualTo(PaymentStatus.UNKNOWN);
 		assertThat(payment.isFundsHeld()).isTrue();
 		assertThat(payment.getRetryCount()).isEqualTo(1);
+		assertThat(payment.getTimedOutAt()).isEqualTo(initialTimedOutAt);
 
 		// Attempting refund while UNKNOWN is rejected and never touches WalletService
 		assertThatThrownBy(() -> lifecycleService.refundFailedPayment(paymentId, customerId, "Cannot refund unknown"))

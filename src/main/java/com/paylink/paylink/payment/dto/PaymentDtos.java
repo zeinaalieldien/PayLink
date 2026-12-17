@@ -48,8 +48,53 @@ public final class PaymentDtos {
 			boolean fundsHeld,
 			int retryCount,
 			Instant createdAt,
-			Instant updatedAt
+			Instant updatedAt,
+			String statusMessage,
+			Instant timedOutAt,
+			Instant nextRetryAt,
+			boolean reconciliationRequired
 	) {
+		public PaymentResponse(
+				UUID paymentId,
+				String paymentReference,
+				UUID customerId,
+				UUID walletId,
+				UUID billerId,
+				UUID serviceId,
+				BigDecimal amount,
+				BigDecimal feeAmount,
+				BigDecimal totalAmount,
+				PaymentStatus status,
+				String billerReference,
+				String failureReason,
+				boolean fundsHeld,
+				int retryCount,
+				Instant createdAt,
+				Instant updatedAt
+		) {
+			this(
+					paymentId,
+					paymentReference,
+					customerId,
+					walletId,
+					billerId,
+					serviceId,
+					amount,
+					feeAmount,
+					totalAmount,
+					status,
+					billerReference,
+					failureReason,
+					fundsHeld,
+					retryCount,
+					createdAt,
+					updatedAt,
+					null,
+					null,
+					null,
+					false
+			);
+		}
 	}
 
 	public record PaymentStatusHistoryResponse(

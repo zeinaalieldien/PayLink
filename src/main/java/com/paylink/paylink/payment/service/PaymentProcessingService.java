@@ -222,13 +222,14 @@ public class PaymentProcessingService {
                         payment = paymentLifecycleService.refundFailedPayment(payment.getPaymentId(), customerId, reason);
                         publishStatusEvent(payment, PaymentStatus.FAILED, "Held funds released after biller failure");
                 }
-                case TIMEOUT_OR_UNKNOWN -> {
-                        String reason = (billerResult.message() != null && !billerResult.message().isBlank())
-                                        ? billerResult.message() : "Biller timeout or uncertain response";
-                        Instant nextRetryAt = clock.instant().plus(INITIAL_RETRY_DELAY_MINUTES, ChronoUnit.MINUTES);
-                        payment = paymentLifecycleService.markUnknown(payment.getPaymentId(), customerId, reason, nextRetryAt);
-                        publishStatusEvent(payment, PaymentStatus.SENT_TO_BILLER, reason);
-                }
+				case TIMEOUT_OR_UNKNOWN -> {
+					String reason = (billerResult.message() != null && !billerResult.message().isBlank())
+							? billerResult.message() : "Biller timeout or uncertain response";
+					Instant nextRetryAt = clock.instant().plus(INITIAL_RETRY_DELAY_MINUTES, ChronoUnit.MINUTES);
+					payment = paymentLifecycleService.markUnknown(payment.getPaymentId(), customerId, reason, nextRetryAt);
+					publishStatusEvent(payment, PaymentStatus.SENT_TO_BILLER,
+							"Payment is still being processed (" + reason + ")");
+				}
         }
 
         return toPaymentResponse(payment);
@@ -340,8 +341,25 @@ public class PaymentProcessingService {
 				p.isFundsHeld(),
 				p.getRetryCount(),
 				p.getCreatedAt(),
-				p.getUpdatedAt()
+				p.getUpdatedAt(),
+				resolveStatusMessage(p),
+				p.getTimedOutAt(),
+				p.getNextRetryAt(),
+				p.isReconciliationRequired()
 		);
+	}
+
+	private String resolveStatusMessage(Payment p) {
+		return switch (p.getStatus()) {
+			case UNKNOWN -> p.isReconciliationRequired()
+					? "Payment is still being verified and has been escalated for reconciliation. Held funds remain protected."
+					: "Payment is still being processed. Held funds remain reserved while we confirm the outcome with the biller.";
+			case COMPLETED -> "Payment completed successfully.";
+			case FAILED -> "Payment failed. Held funds are being released to your wallet.";
+			case REFUNDED -> "Payment refunded. Funds are available in your wallet.";
+			case REJECTED -> "Payment request was rejected.";
+			default -> "Payment is being processed.";
+		};
 	}
 
 	private PaymentStatusHistoryResponse toHistoryResponse(PaymentStatusHistory h) {
