@@ -227,6 +227,83 @@ class PaymentLifecycleServiceTest {
 		verifyNoInteractions(walletService);
 	}
 
+	@Test
+	void supportsSupportRefundOnCompletedPaymentIdempotentlyAndRejectsNonCompleted() {
+		UUID supportId = UUID.randomUUID();
+		UUID paymentId = UUID.randomUUID();
+		Payment completed = Payment.create(
+				customerId, billerId, serviceId, new BigDecimal("120.00"), new BigDecimal("2.50"),
+				"pay-sup-ref-1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		);
+		completed.setPaymentId(paymentId);
+		completed.markFundsHeld(walletId, UUID.randomUUID());
+		completed.markSentToBiller("BILLER-SUP");
+		completed.markCompleted(UUID.randomUUID(), "BILLER-SUP");
+
+		when(paymentRepository.findById(paymentId)).thenReturn(Optional.of(completed));
+		when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		UUID refundTxId = UUID.randomUUID();
+		when(walletService.refundSettled(eq(supportId), any(), eq("pay-refund:" + paymentId)))
+				.thenReturn(walletOp(refundTxId, WalletTransactionType.REFUND, "122.50"));
+
+		Payment refunded = lifecycleService.refundCompletedPayment(paymentId, supportId, "  ");
+		assertThat(refunded.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+		assertThat(refunded.getRefundTransactionId()).isEqualTo(refundTxId);
+
+		// Duplicate refund call returns existing REFUNDED payment without repeating wallet credit
+		Payment duplicate = lifecycleService.refundCompletedPayment(paymentId, supportId, "Duplicate");
+		assertThat(duplicate.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+		verify(walletService, times(1)).refundSettled(any(), any(), any());
+
+		// Non-completed payment cannot be settlement-refunded
+		UUID initiatedId = UUID.randomUUID();
+		Payment initiated = Payment.create(
+				customerId, billerId, serviceId, new BigDecimal("50.00"), BigDecimal.ZERO,
+				"pay-init-ref", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		);
+		initiated.setPaymentId(initiatedId);
+		when(paymentRepository.findById(initiatedId)).thenReturn(Optional.of(initiated));
+		assertThatThrownBy(() -> lifecycleService.refundCompletedPayment(initiatedId, supportId, "Invalid"))
+				.isInstanceOf(InvalidPaymentTransitionException.class);
+	}
+
+	@Test
+	void rejectsInvalidCreationInputsHashConflictsAndMissingPayments() {
+		assertThatThrownBy(() -> lifecycleService.createPayment(
+				null, billerId, serviceId, BigDecimal.TEN, BigDecimal.ZERO, "k",
+				"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+				.isInstanceOf(com.paylink.paylink.common.exception.InvalidOperationException.class);
+
+		assertThatThrownBy(() -> lifecycleService.createPayment(
+				customerId, billerId, serviceId, BigDecimal.TEN, BigDecimal.ZERO, " ",
+				"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+				.isInstanceOf(com.paylink.paylink.common.exception.InvalidOperationException.class);
+
+		assertThatThrownBy(() -> lifecycleService.createPayment(
+				customerId, billerId, serviceId, BigDecimal.TEN, BigDecimal.ZERO, "k", "bad-hash"))
+				.isInstanceOf(com.paylink.paylink.common.exception.InvalidOperationException.class);
+
+		Payment existing = Payment.create(
+				customerId, billerId, serviceId, new BigDecimal("50.00"), BigDecimal.ZERO,
+				"k-conflict", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		);
+		when(paymentRepository.findByCustomerIdAndIdempotencyKey(customerId, "k-conflict"))
+				.thenReturn(Optional.of(existing));
+
+		assertThatThrownBy(() -> lifecycleService.createPayment(
+				customerId, billerId, serviceId, new BigDecimal("50.00"), BigDecimal.ZERO,
+				"k-conflict", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+				.isInstanceOf(com.paylink.paylink.common.exception.IdempotencyConflictException.class);
+
+		UUID missingId = UUID.randomUUID();
+		when(paymentRepository.findById(missingId)).thenReturn(Optional.empty());
+		assertThatThrownBy(() -> lifecycleService.getPayment(missingId))
+				.isInstanceOf(com.paylink.paylink.common.exception.ResourceNotFoundException.class);
+		assertThatThrownBy(() -> lifecycleService.getStatusHistory(missingId))
+				.isInstanceOf(com.paylink.paylink.common.exception.ResourceNotFoundException.class);
+	}
+
 	private WalletOperationResponse walletOp(UUID txId, WalletTransactionType type, String amount) {
 		return new WalletOperationResponse(
 				txId,
