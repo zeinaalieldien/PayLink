@@ -156,10 +156,10 @@ public class PaymentProcessingService {
         );
 
         // 8. Execute pre-payment fraud checks
-        fraudCheckService.checkPayment(new FraudCheckContext(
-                        customerId, request.billerId(), request.serviceId(),
-                        quote.baseAmount(), quote.totalAmount(), inputs
-        ));
+       fraudCheckService.checkPayment(new FraudCheckContext(
+        customerId, request.billerId(), request.serviceId(),
+        quote.baseAmount(), quote.totalAmount(), inputs, trimmedKey
+));
 
         // 9. Create or claim the payment. The database unique constraint arbitrates concurrent requests.
         PaymentCreationResult creation;

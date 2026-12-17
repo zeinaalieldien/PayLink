@@ -1,59 +1,37 @@
 package com.paylink.paylink.payment.fraud;
 
-import com.paylink.paylink.payment.repository.PaymentRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
+import com.paylink.paylink.payment.service.PaymentAttemptResult;
+import com.paylink.paylink.payment.service.PaymentAttemptService;
 import org.springframework.stereotype.Component;
+import org.springframework.core.annotation.Order;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-
-/**
- * Rejects rapid bursts of payment attempts by the same customer within a short window.
- */
+@Order(2)
 @Component
 public class VelocityFraudRule implements FraudCheckRule {
 
-	private final PaymentRepository paymentRepository;
-	private final int maxPaymentsInWindow;
-	private final int windowMinutes;
-	private final Clock clock;
+    private final PaymentAttemptService attemptService;
 
-	@Autowired
-	public VelocityFraudRule(
-			PaymentRepository paymentRepository,
-			@Value("${paylink.payment.fraud.max-payments-per-window:5}") int maxPaymentsInWindow,
-			@Value("${paylink.payment.fraud.window-minutes:1}") int windowMinutes
-	) {
-		this(paymentRepository, maxPaymentsInWindow, windowMinutes, Clock.systemUTC());
-	}
+    public VelocityFraudRule(PaymentAttemptService attemptService) {
+        this.attemptService = attemptService;
+    }
 
-	public VelocityFraudRule(
-			PaymentRepository paymentRepository,
-			int maxPaymentsInWindow,
-			int windowMinutes,
-			Clock clock
-	) {
-		this.paymentRepository = paymentRepository;
-		this.maxPaymentsInWindow = maxPaymentsInWindow;
-		this.windowMinutes = windowMinutes;
-		this.clock = clock;
-	}
+    @Override
+    public String ruleName() {
+        return "VELOCITY_LIMIT";
+    }
 
-	@Override
-	public String ruleName() {
-		return "VELOCITY_LIMIT";
-	}
+    @Override
+    public void evaluate(FraudCheckContext context) {
 
-	@Override
-	public void evaluate(FraudCheckContext context) {
-		Instant cutoff = clock.instant().minus(windowMinutes, ChronoUnit.MINUTES);
-		long recentCount = paymentRepository.countByCustomerIdAndCreatedAtAfter(context.customerId(), cutoff);
-		if (recentCount >= maxPaymentsInWindow) {
-			throw new FraudCheckException(
-					"Too many payment attempts in the last " + windowMinutes + " minute(s)"
-			);
-		}
-	}
+        PaymentAttemptResult result = attemptService.registerAttempt(
+                context.customerId(),
+                context.idempotencyKey()
+        );
+
+        if (result == PaymentAttemptResult.BLOCKED) {
+            throw new FraudCheckException(
+                    "Too many payment attempts. Your account is temporarily blocked for 10 minutes."
+            );
+        }
+    }
 }

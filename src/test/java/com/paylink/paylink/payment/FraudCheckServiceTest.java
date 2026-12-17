@@ -1,3 +1,4 @@
+
 package com.paylink.paylink.payment;
 
 import com.paylink.paylink.audit.AuditService;
@@ -9,6 +10,8 @@ import com.paylink.paylink.payment.fraud.FraudCheckService;
 import com.paylink.paylink.payment.fraud.HighAmountFraudRule;
 import com.paylink.paylink.payment.fraud.VelocityFraudRule;
 import com.paylink.paylink.payment.repository.PaymentRepository;
+import com.paylink.paylink.payment.service.PaymentAttemptResult;
+import com.paylink.paylink.payment.service.PaymentAttemptService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,9 +19,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,74 +33,112 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class FraudCheckServiceTest {
 
-	private static final Instant NOW = Instant.parse("2026-12-17T07:00:00Z");
+    @Mock
+    private PaymentRepository paymentRepository;
 
-	@Mock
-	private PaymentRepository paymentRepository;
-	@Mock
-	private AuditService auditService;
+    @Mock
+    private PaymentAttemptService attemptService;
 
-	private FraudCheckService fraudCheckService;
+    @Mock
+    private AuditService auditService;
 
-	@BeforeEach
-	void setUp() {
-		fraudCheckService = new FraudCheckService(
-				List.of(
-						new HighAmountFraudRule(new BigDecimal("10000.00")),
-						new VelocityFraudRule(paymentRepository, 3, 1, Clock.fixed(NOW, ZoneOffset.UTC)),
-						new DuplicateInFlightPaymentRule(paymentRepository)
-				),
-				auditService
-		);
-	}
+    private FraudCheckService fraudCheckService;
 
-	@Test
-	void passesValidPaymentBelowThresholds() {
-		FraudCheckContext ctx = context("500.00", "502.50");
-		when(paymentRepository.countByCustomerIdAndCreatedAtAfter(eq(ctx.customerId()), any())).thenReturn(1L);
-		when(paymentRepository.existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusIn(
-				eq(ctx.customerId()), eq(ctx.billerId()), eq(ctx.serviceId()), eq(ctx.amount()), any()))
-				.thenReturn(false);
+    @BeforeEach
+    void setUp() {
+        fraudCheckService = new FraudCheckService(
+                List.of(
+                      new HighAmountFraudRule(
+    new BigDecimal("5.00"),
+    new BigDecimal("10000.00")
+),
+                        new VelocityFraudRule(attemptService),
+                        new DuplicateInFlightPaymentRule(paymentRepository)
+                ),
+                auditService
+        );
+    }
 
-		assertThatCode(() -> fraudCheckService.checkPayment(ctx)).doesNotThrowAnyException();
-	}
+    @Test
+    void passesValidPaymentBelowThresholds() {
+        FraudCheckContext ctx = context("500.00", "502.50");
 
-	@Test
-	void rejectsHighAmountVelocityAndDuplicateInFlightPayments() {
-		FraudCheckContext highAmount = context("12000.00", "12002.50");
-		assertThatThrownBy(() -> fraudCheckService.checkPayment(highAmount))
-				.isInstanceOf(FraudCheckException.class)
-				.hasMessageContaining("exceeds fraud limit");
-		verify(auditService).record(eq(highAmount.customerId()), eq("PAYMENT_FRAUD_REJECTED"), any(), any(), any());
+        when(attemptService.registerAttempt(ctx.customerId(), null))
+                .thenReturn(PaymentAttemptResult.RECORDED);
+        assertThatCode(() -> fraudCheckService.checkPayment(ctx))
+                .doesNotThrowAnyException();
+    }
 
-		FraudCheckContext velocityCtx = context("100.00", "102.50");
-		when(paymentRepository.countByCustomerIdAndCreatedAtAfter(eq(velocityCtx.customerId()), any())).thenReturn(3L);
-		assertThatThrownBy(() -> fraudCheckService.checkPayment(velocityCtx))
-				.isInstanceOf(FraudCheckException.class)
-				.hasMessageContaining("Too many payment attempts");
+    @Test
+    void rejectsHighAmountVelocityAndDuplicateInFlightPayments() {
+        FraudCheckContext highAmount = context("12000.00", "12002.50");
 
-		when(paymentRepository.countByCustomerIdAndCreatedAtAfter(eq(velocityCtx.customerId()), any())).thenReturn(0L);
-		when(paymentRepository.existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusIn(
-				eq(velocityCtx.customerId()),
-				eq(velocityCtx.billerId()),
-				eq(velocityCtx.serviceId()),
-				eq(velocityCtx.amount()),
-				eq(List.of(PaymentStatus.FUNDS_HELD, PaymentStatus.SENT_TO_BILLER, PaymentStatus.UNKNOWN))))
-				.thenReturn(true);
+        assertThatThrownBy(() -> fraudCheckService.checkPayment(highAmount))
+                .isInstanceOf(FraudCheckException.class)
+                .hasMessageContaining("cannot exceed 10000.00 EGP");
 
-		assertThatThrownBy(() -> fraudCheckService.checkPayment(velocityCtx))
-				.isInstanceOf(FraudCheckException.class)
-				.hasMessageContaining("already in progress");
-	}
+        verify(auditService).record(
+                eq(highAmount.customerId()),
+                eq("PAYMENT_FRAUD_REJECTED"), any(), any(), any()
+        );
 
-	private FraudCheckContext context(String amount, String total) {
-		return new FraudCheckContext(
-				UUID.randomUUID(),
-				UUID.randomUUID(),
-				UUID.randomUUID(),
-				new BigDecimal(amount),
-				new BigDecimal(total),
-				Map.of("meterNumber", "12345678")
-		);
-	}
+        FraudCheckContext velocityCtx = context("100.00", "102.50");
+
+        when(attemptService.registerAttempt(velocityCtx.customerId(), null))
+                .thenReturn(PaymentAttemptResult.BLOCKED);
+
+        assertThatThrownBy(() -> fraudCheckService.checkPayment(velocityCtx))
+                .isInstanceOf(FraudCheckException.class)
+                .hasMessageContaining("Too many payment attempts");
+
+        when(attemptService.registerAttempt(velocityCtx.customerId(), null))
+                .thenReturn(PaymentAttemptResult.RECORDED);
+
+        when(paymentRepository.existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusInAndIdempotencyKeyNot(
+        eq(velocityCtx.customerId()),
+        eq(velocityCtx.billerId()),
+        eq(velocityCtx.serviceId()),
+        eq(velocityCtx.amount()),
+        eq(List.of(
+                PaymentStatus.FUNDS_HELD,
+                PaymentStatus.SENT_TO_BILLER,
+                PaymentStatus.UNKNOWN
+        )),
+        org.mockito.ArgumentMatchers.isNull()
+)).thenReturn(true);
+
+        assertThatThrownBy(() -> fraudCheckService.checkPayment(velocityCtx))
+                .isInstanceOf(FraudCheckException.class)
+                .hasMessageContaining("already in progress");
+    }
+
+    private FraudCheckContext context(String amount, String total) {
+        return new FraudCheckContext(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new BigDecimal(amount),
+                new BigDecimal(total),
+                Map.of("meterNumber", "12345678")
+        );
+    }
+
+@Test
+void rejectsPaymentBelowMinimumAmount() {
+    FraudCheckContext ctx = context("4.99", "4.99");
+
+    assertThatThrownBy(() -> fraudCheckService.checkPayment(ctx))
+            .isInstanceOf(FraudCheckException.class)
+            .hasMessageContaining("at least 5.00 EGP");
+}
+
+@Test
+void rejectsPaymentAboveMaximumAmount() {
+    FraudCheckContext ctx = context("10000.01", "10000.01");
+
+    assertThatThrownBy(() -> fraudCheckService.checkPayment(ctx))
+            .isInstanceOf(FraudCheckException.class)
+            .hasMessageContaining("cannot exceed 10000.00 EGP");
+}
+
 }

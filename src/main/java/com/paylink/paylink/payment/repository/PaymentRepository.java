@@ -35,4 +35,12 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             BigDecimal amount,
             List<PaymentStatus> statuses
     );
+boolean existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusInAndIdempotencyKeyNot(
+        UUID customerId,
+        UUID billerId,
+        UUID serviceId,
+        BigDecimal amount,
+        List<PaymentStatus> statuses,
+        String idempotencyKey
+);
 }
