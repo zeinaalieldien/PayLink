@@ -1,0 +1,38 @@
+
+package com.paylink.paylink.payment.repository;
+
+import com.paylink.paylink.payment.entity.Payment;
+import com.paylink.paylink.payment.entity.PaymentStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface PaymentRepository extends JpaRepository<Payment, UUID> {
+
+    Optional<Payment> findByPaymentReference(String paymentReference);
+
+    Optional<Payment> findByCustomerIdAndIdempotencyKey(UUID customerId, String idempotencyKey);
+
+    List<Payment> findByCustomerIdOrderByCreatedAtDesc(UUID customerId);
+
+    List<Payment> findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+            PaymentStatus status,
+            Instant now
+    );
+
+    // Count customer's payments within a time period (velocity fraud check).
+    long countByCustomerIdAndCreatedAtAfter(UUID customerId, Instant cutoff);
+
+    // Check for an existing payment with the same details and status.
+    boolean existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusIn(
+            UUID customerId,
+            UUID billerId,
+            UUID serviceId,
+            BigDecimal amount,
+            List<PaymentStatus> statuses
+    );
+}
