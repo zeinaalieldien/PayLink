@@ -25,14 +25,14 @@ jobs:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_ROOT_PASSWORD: ${{ secrets.CI_MYSQL_ROOT_PASSWORD || 'root123' }}
+          MYSQL_ROOT_PASSWORD: root123
           MYSQL_DATABASE: paylink_db
-          MYSQL_USER: ${{ secrets.CI_DB_USERNAME || 'paylink_user' }}
-          MYSQL_PASSWORD: ${{ secrets.CI_DB_PASSWORD || 'paylink123' }}
+          MYSQL_USER: ${{ vars.CI_DB_USERNAME || 'paylink_user' }}
+          MYSQL_PASSWORD: ${{ vars.CI_DB_PASSWORD || 'paylink123' }}
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot123 --silent"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
@@ -40,8 +40,8 @@ jobs:
       rabbitmq:
         image: rabbitmq:3.13-management-alpine
         env:
-          RABBITMQ_DEFAULT_USER: ${{ secrets.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
-          RABBITMQ_DEFAULT_PASS: ${{ secrets.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
+          RABBITMQ_DEFAULT_USER: ${{ vars.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
+          RABBITMQ_DEFAULT_PASS: ${{ vars.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
         ports:
           - 5672:5672
           - 15672:15672
@@ -53,12 +53,12 @@ jobs:
 
     env:
       DB_URL: jdbc:mysql://127.0.0.1:3306/paylink_db
-      DB_USERNAME: ${{ secrets.CI_DB_USERNAME || 'paylink_user' }}
-      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD || 'paylink123' }}
+      DB_USERNAME: ${{ vars.CI_DB_USERNAME || 'paylink_user' }}
+      DB_PASSWORD: ${{ vars.CI_DB_PASSWORD || 'paylink123' }}
       RABBITMQ_HOST: 127.0.0.1
       RABBITMQ_PORT: 5672
-      RABBITMQ_USERNAME: ${{ secrets.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
-      RABBITMQ_PASSWORD: ${{ secrets.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
+      RABBITMQ_USERNAME: ${{ vars.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
+      RABBITMQ_PASSWORD: ${{ vars.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
 
     steps:
       - name: Checkout repository
@@ -75,15 +75,16 @@ jobs:
         run: chmod +x mvnw scripts/*.sh
 
       - name: Export optional CI JWT secret safely
-        if: ${{ secrets.CI_JWT_SECRET != '' }}
         env:
           SECRET_JWT: ${{ secrets.CI_JWT_SECRET }}
         run: |
-          {
-            echo "JWT_SECRET<<EOF_JWT"
-            printf '%s\n' "$SECRET_JWT"
-            echo "EOF_JWT"
-          } >> "$GITHUB_ENV"
+          if [ -n "$SECRET_JWT" ]; then
+            {
+              echo "JWT_SECRET<<EOF_JWT"
+              printf '%s\n' "$SECRET_JWT"
+              echo "EOF_JWT"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Compile and run Checkstyle code quality check
         run: ./mvnw -B clean test-compile checkstyle:check
@@ -198,13 +199,9 @@ jobs:
       - name: Prepare deployment metadata
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          cat <<EOF > release-manifest.txt
-          repository=${GITHUB_REPOSITORY}
-          branch=${GITHUB_REF_NAME}
-          commit=${GITHUB_SHA}
-          recommended_image_tag=sha-${SHORT_SHA}
-          generated_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          EOF
+          printf "repository=%s\nbranch=%s\ncommit=%s\nrecommended_image_tag=sha-%s\ngenerated_utc=%s\n" \
+            "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "${SHORT_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > release-manifest.txt
           echo "Note: No self-hosted runner is connected to a team laptop."
           echo "Run ./scripts/deploy-local.sh sha-${SHORT_SHA} (Linux/macOS) or .\scripts\deploy-local.ps1 -Tag sha-${SHORT_SHA} (Windows) on the target host."
 
