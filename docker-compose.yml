@@ -1,39 +1,71 @@
-
 services:
   mysql:
     image: mysql:8.4
     container_name: paylink-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root123
-      MYSQL_DATABASE: paylink_db
-      MYSQL_USER: paylink_user
-      MYSQL_PASSWORD: paylink123
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: ${DB_NAME:-paylink_db}
+      MYSQL_USER: ${DB_USERNAME:-paylink_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-paylink123}
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: paylink-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-paylink_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-paylink_mq_pass}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${APP_IMAGE:-paylink-app}:${IMAGE_TAG:-latest}
     container_name: paylink-app
     restart: unless-stopped
     depends_on:
       mysql:
         condition: service_healthy
-
+      rabbitmq:
+        condition: service_healthy
     environment:
-      DB_URL: jdbc:mysql://mysql:3306/paylink_db
-      DB_USERNAME: paylink_user
-      DB_PASSWORD: paylink123
-
+      DB_URL: jdbc:mysql://mysql:3306/${DB_NAME:-paylink_db}
+      DB_USERNAME: ${DB_USERNAME:-paylink_user}
+      DB_PASSWORD: ${DB_PASSWORD:-paylink123}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-paylink_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-paylink_mq_pass}
+      JWT_SECRET: ${JWT_SECRET:-cGF5bGluay1kZXYtand0LXNlY3JldC1rZXktbXVzdC1iZS1hdC1sZWFzdC0yNTYtYml0cy1sb25n}
     ports:
-      - "8080:8080"
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 volumes:
   mysql_data:
+  rabbitmq_data:
