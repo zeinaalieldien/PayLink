@@ -126,7 +126,7 @@ public class AccountLimitService {
 
 	@Transactional
 	public void validateAndConsumeCustomerLimit(UUID userId, BigDecimal amount) {
-		User user = userRepository.findById(userId)
+		User user = userRepository.findByIdForUpdate(userId)
 				.orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
 		if (user.getStatus() != AccountStatus.ACTIVE) {
 			throw new AccountBlockedException("Account is blocked");
