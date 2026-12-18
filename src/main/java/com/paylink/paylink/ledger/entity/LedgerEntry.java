@@ -21,6 +21,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -75,7 +76,7 @@ public class LedgerEntry {
 	@PrePersist
 	void prePersist() {
 		if (createdAt == null) {
-			createdAt = Instant.now();
+			createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
 		}
 	}
 
