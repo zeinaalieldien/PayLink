@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+        "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+        "https://checkstyle.dev/dtds/suppressions_1_2.dtd">
+
+<!--
+  Targeted suppressions only for pre-existing untouched modules authored by other team members
+  so CI linting enforces clean checks without rewriting unrelated module source files.
+-->
+<suppressions>
+    <suppress checks="OneStatementPerLine|NeedBraces|UnusedImports" files="[/\\]billers[/\\]adapter[/\\].*\.java"/>
+    <suppress checks="NewlineAtEndOfFile" files="[/\\]payment[/\\](fraud|service)[/\\].*\.java"/>
+    <suppress checks="UnusedImports" files="[/\\]payment[/\\]service[/\\]PaymentLifecycleService\.java"/>
+</suppressions>
