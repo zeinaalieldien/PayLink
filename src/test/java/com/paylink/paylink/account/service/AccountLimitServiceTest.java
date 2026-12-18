@@ -72,7 +72,7 @@ class AccountLimitServiceTest {
 		User user = buildCustomer(VerificationLevel.BASIC, AccountStatus.ACTIVE);
 		AccountTierLimit basicLimit = buildTierLimit(VerificationLevel.BASIC, "5000.00", "5.00", "10000.00");
 
-		when(userRepository.findById(user.getUserId())).thenReturn(Optional.of(user));
+		when(userRepository.findByIdForUpdate(user.getUserId())).thenReturn(Optional.of(user));
 		when(tierLimitRepository.findById(VerificationLevel.BASIC)).thenReturn(Optional.of(basicLimit));
 
 		assertThatThrownBy(() -> service.validateAndConsumeCustomerLimit(user.getUserId(), new BigDecimal("4.99")))
@@ -92,7 +92,7 @@ class AccountLimitServiceTest {
 		User user = buildCustomer(VerificationLevel.VERIFIED, AccountStatus.ACTIVE);
 		AccountTierLimit verifiedLimit = buildTierLimit(VerificationLevel.VERIFIED, "30000.00", "5.00", "10000.00");
 
-		when(userRepository.findById(user.getUserId())).thenReturn(Optional.of(user));
+		when(userRepository.findByIdForUpdate(user.getUserId())).thenReturn(Optional.of(user));
 		when(tierLimitRepository.findById(VerificationLevel.VERIFIED)).thenReturn(Optional.of(verifiedLimit));
 
 		assertThatThrownBy(() -> service.validateAndConsumeCustomerLimit(user.getUserId(), new BigDecimal("10000.01")))
@@ -115,7 +115,7 @@ class AccountLimitServiceTest {
 		user.setLimitUsageDate(LocalDate.now(FIXED_CLOCK).minusDays(1));
 		AccountTierLimit basicLimit = buildTierLimit(VerificationLevel.BASIC, "5000.00", "5.00", "10000.00");
 
-		when(userRepository.findById(user.getUserId())).thenReturn(Optional.of(user));
+		when(userRepository.findByIdForUpdate(user.getUserId())).thenReturn(Optional.of(user));
 		when(tierLimitRepository.findById(VerificationLevel.BASIC)).thenReturn(Optional.of(basicLimit));
 
 		service.validateAndConsumeCustomerLimit(user.getUserId(), new BigDecimal("1000.00"));
@@ -126,7 +126,7 @@ class AccountLimitServiceTest {
 	@Test
 	void blockedCustomerIsRejected() {
 		User user = buildCustomer(VerificationLevel.VERIFIED, AccountStatus.BLOCKED);
-		when(userRepository.findById(user.getUserId())).thenReturn(Optional.of(user));
+		when(userRepository.findByIdForUpdate(user.getUserId())).thenReturn(Optional.of(user));
 
 		assertThatThrownBy(() -> service.validateAndConsumeCustomerLimit(user.getUserId(), new BigDecimal("100.00")))
 				.isInstanceOf(AccountBlockedException.class);

@@ -61,6 +61,9 @@ public class User {
 	@Column(name = "limit_usage_date")
 	private LocalDate limitUsageDate;
 
+	@Column(name = "fraud_blocked_until")
+	private Instant fraudBlockedUntil;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -160,5 +163,13 @@ public class User {
 
 	public void setCreatedAt(Instant createdAt) {
 		this.createdAt = createdAt;
+	}
+
+	public Instant getFraudBlockedUntil() {
+		return fraudBlockedUntil;
+	}
+
+	public void setFraudBlockedUntil(Instant fraudBlockedUntil) {
+		this.fraudBlockedUntil = fraudBlockedUntil;
 	}
 }
