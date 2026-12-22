@@ -1,3 +1,4 @@
+```java
 package com.paylink.paylink.account.repository;
 
 import com.paylink.paylink.account.entity.User;
@@ -12,13 +13,14 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 
-	Optional<User> findByEmailIgnoreCase(String email);
+    Optional<User> findByEmailIgnoreCase(String email);
 
-	boolean existsByEmailIgnoreCase(String email);
+    boolean existsByEmailIgnoreCase(String email);
 
-	boolean existsByPhoneNumber(String phoneNumber);
+    boolean existsByPhoneNumber(String phoneNumber);
 
-	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("SELECT u FROM User u WHERE u.userId = :userId")
-	Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.userId = :userId")
+    Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
 }
+```
