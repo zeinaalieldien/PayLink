@@ -1,4 +1,4 @@
-```java
+
 package com.paylink.paylink.payment.repository;
 
 import com.paylink.paylink.payment.entity.Payment;
@@ -25,11 +25,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     List<Payment> findByBillerId(UUID billerId);
 
-    List<Payment> findByBillerIdAndCreatedAtBetween(
-            UUID billerId,
-            Instant start,
-            Instant end
-    );
+    List<Payment> findByBillerIdAndCreatedAtBetween(UUID billerId, Instant start, Instant end);
 
     List<Payment> findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
             PaymentStatus status,
@@ -40,5 +36,28 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             PaymentStatus status,
             Instant now
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId")
+    Optional<Payment> findByIdForUpdate(@Param("paymentId") UUID paymentId);
+
+    // Count customer's payments within a time period (velocity fraud check).
+    long countByCustomerIdAndCreatedAtAfter(UUID customerId, Instant cutoff);
+
+    // Check for an existing payment with the same details and status.
+    boolean existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusIn(
+            UUID customerId,
+            UUID billerId,
+            UUID serviceId,
+            BigDecimal amount,
+            List<PaymentStatus> statuses
+    );
+boolean existsByCustomerIdAndBillerIdAndServiceIdAndAmountAndStatusInAndIdempotencyKeyNot(
+        UUID customerId,
+        UUID billerId,
+        UUID serviceId,
+        BigDecimal amount,
+        List<PaymentStatus> statuses,
+        String idempotencyKey
+);
 }
-```

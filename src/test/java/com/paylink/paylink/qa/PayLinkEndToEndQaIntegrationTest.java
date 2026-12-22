@@ -68,6 +68,8 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -420,12 +422,19 @@ class PayLinkEndToEndQaIntegrationTest {
 
 		WalletBalanceResponse balanceBefore = walletService.getBalance(customer.getUserId(), WalletType.CUSTOMER);
 
+		LocalDate settlementDate = paymentRepository.findByPaymentReference(missingInSettlementRef)
+				.orElseThrow()
+				.getCreatedAt()
+				.atZone(ZoneId.of("Africa/Cairo"))
+				.toLocalDate();
+		String settlementDateStr = settlementDate.toString();
+
 		String csvContent = String.join("\n",
 				"biller_transaction_ref,payment_reference,amount,currency,transaction_status,transaction_date",
-				"AQUA-1-" + suffix + "," + matchedRef + ",100.00,EGP,COMPLETED,2026-12-18T11:00:00Z",
-				"AQUA-2-" + suffix + "," + amountMismatchRef + ",95.00,EGP,COMPLETED,2026-12-18T11:01:00Z",
-				"AQUA-MISS-" + suffix + ",PAY-MISSING-IN-DB-" + suffix + ",40.00,EGP,COMPLETED,2026-12-18T11:02:00Z",
-				"AQUA-1-DUP-" + suffix + "," + matchedRef + ",100.00,EGP,COMPLETED,2026-12-18T11:03:00Z"
+				"AQUA-1-" + suffix + "," + matchedRef + ",100.00,EGP,COMPLETED," + settlementDateStr + "T11:00:00Z",
+				"AQUA-2-" + suffix + "," + amountMismatchRef + ",95.00,EGP,COMPLETED," + settlementDateStr + "T11:01:00Z",
+				"AQUA-MISS-" + suffix + ",PAY-MISSING-IN-DB-" + suffix + ",40.00,EGP,COMPLETED," + settlementDateStr + "T11:02:00Z",
+				"AQUA-1-DUP-" + suffix + "," + matchedRef + ",100.00,EGP,COMPLETED," + settlementDateStr + "T11:03:00Z"
 		) + "\n";
 
 		MockMultipartFile multipartFile = new MockMultipartFile(
@@ -439,7 +448,7 @@ class PayLinkEndToEndQaIntegrationTest {
 		MvcResult uploadRes = mockMvc.perform(multipart("/api/reconciliations/settlement-files")
 						.file(multipartFile)
 						.param("billerCode", "AQUACO")
-						.param("settlementDate", "2026-12-18")
+						.param("settlementDate", settlementDateStr)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
 				.andExpect(status().isCreated())
 				.andReturn();
@@ -460,7 +469,7 @@ class PayLinkEndToEndQaIntegrationTest {
 		MvcResult dupUploadRes = mockMvc.perform(multipart("/api/reconciliations/settlement-files")
 						.file(replayFile)
 						.param("billerCode", "AQUACO")
-						.param("settlementDate", "2026-12-18")
+						.param("settlementDate", settlementDateStr)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
 				.andExpect(status().isOk())
 				.andReturn();
