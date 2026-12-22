@@ -19,7 +19,7 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
 	);
 
 	Optional<WalletTransaction> findFirstByTxTypeAndReferenceIdAndSourceWallet_WalletId(
-			WalletTransactionType txType,
+			WalletTransactionType txType, //TRANSACTION SAVED BEFORE OR NOT
 			String referenceId,
 			UUID sourceWalletId
 	);
@@ -27,7 +27,7 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
 	@Query("SELECT COALESCE(SUM(t.amount), 0) FROM WalletTransaction t "
 			+ "WHERE t.txType = :txType AND t.referenceId = :referenceId")
 	BigDecimal sumAmountByTxTypeAndReferenceId(
-			@Param("txType") WalletTransactionType txType,
+			@Param("txType") WalletTransactionType txType, //TOTAL AMOUNT OF MONEY FOR THE SAME TRANSACTION
 			@Param("referenceId") String referenceId
 	);
 }

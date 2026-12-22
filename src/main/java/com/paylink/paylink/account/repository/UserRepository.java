@@ -1,4 +1,4 @@
-
+```java
 package com.paylink.paylink.account.repository;
 
 import com.paylink.paylink.account.entity.User;
@@ -23,4 +23,4 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u FROM User u WHERE u.userId = :userId")
     Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
 }
-
+```

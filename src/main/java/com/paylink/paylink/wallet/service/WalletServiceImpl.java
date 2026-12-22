@@ -576,6 +576,7 @@ public class WalletServiceImpl implements WalletService {
 		);
 	}
 
+	//Helper functions
 	private WalletOperationResponse executeLockedSingleWallet(
 			String idempotencyKey,
 			UUID actorId,

@@ -1,16 +1,25 @@
-
-name: PayLink CI
+name: PayLink CI/CD
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, 'feature/**' ]
   pull_request:
     branches: [ main, master, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paylink-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 jobs:
-  build:
-    name: Build and Test
+  ci:
+    name: Build, Lint, Test & Coverage
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     services:
       mysql:
@@ -18,8 +27,8 @@ jobs:
         env:
           MYSQL_ROOT_PASSWORD: root123
           MYSQL_DATABASE: paylink_db
-          MYSQL_USER: paylink_user
-          MYSQL_PASSWORD: paylink123
+          MYSQL_USER: ${{ vars.CI_DB_USERNAME || 'paylink_user' }}
+          MYSQL_PASSWORD: ${{ vars.CI_DB_PASSWORD || 'paylink123' }}
         ports:
           - 3306:3306
         options: >-
@@ -28,21 +37,183 @@ jobs:
           --health-timeout=5s
           --health-retries=10
 
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ${{ vars.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
+          RABBITMQ_DEFAULT_PASS: ${{ vars.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
+        ports:
+          - 5672:5672
+          - 15672:15672
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
     env:
       DB_URL: jdbc:mysql://127.0.0.1:3306/paylink_db
-      DB_USERNAME: paylink_user
-      DB_PASSWORD: paylink123
+      DB_USERNAME: ${{ vars.CI_DB_USERNAME || 'paylink_user' }}
+      DB_PASSWORD: ${{ vars.CI_DB_PASSWORD || 'paylink123' }}
+      RABBITMQ_HOST: 127.0.0.1
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${{ vars.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
+      RABBITMQ_PASSWORD: ${{ vars.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
 
-      - name: Build and Run Tests
-        run: mvn -B clean verify
+      - name: Prepare executable wrapper and scripts
+        run: chmod +x mvnw scripts/*.sh
+
+      - name: Export optional CI JWT secret safely
+        env:
+          SECRET_JWT: ${{ secrets.CI_JWT_SECRET }}
+        run: |
+          if [ -n "$SECRET_JWT" ]; then
+            {
+              echo "JWT_SECRET<<EOF_JWT"
+              printf '%s\n' "$SECRET_JWT"
+              echo "EOF_JWT"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Compile and run Checkstyle code quality check
+        run: ./mvnw -B clean test-compile checkstyle:check
+
+      - name: Run unit and controller slice tests
+        run: ./mvnw -B test "-Dtest=!*IntegrationTest,!*Tests" -DfailIfNoTests=true
+
+      - name: Run integration tests (MySQL & RabbitMQ)
+        run: ./mvnw -B test "-Dtest=*IntegrationTest,*Tests" -DfailIfNoTests=true
+
+      - name: Generate JaCoCo report and enforce coverage gates (>70% domain & 80% core)
+        run: ./mvnw -B jacoco:report jacoco:check@scoped-check jacoco:check@domain-coverage-check
+
+      - name: Package Spring Boot application JAR
+        run: ./mvnw -B package -DskipTests
+
+      - name: Upload Surefire & JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paylink-test-and-coverage-reports
+          path: |
+            target/surefire-reports/
+            target/site/jacoco/
+          if-no-files-found: warn
+
+      - name: Upload built Spring Boot JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: paylink-application-jar
+          path: target/paylink-*.jar
+
+  docker:
+    name: Build Docker Images & Compose Health Check
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute consistent image tags
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          SAFE_BRANCH="$(printf '%s' "${GITHUB_REF_NAME}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g')"
+          echo "app_image=paylink-app" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "branch_tag=${SAFE_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Built tags will be paylink-app:sha-${SHORT_SHA} and paylink-app:${SAFE_BRANCH}"
+
+      - name: Validate Docker Compose configuration and scripts
+        run: |
+          chmod +x scripts/*.sh
+          bash -n scripts/*.sh
+          docker compose config --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build PayLink application Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          tags: |
+            ${{ steps.meta.outputs.app_image }}:${{ steps.meta.outputs.sha_tag }}
+            ${{ steps.meta.outputs.app_image }}:${{ steps.meta.outputs.branch_tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Pull required runtime component images
+        run: |
+          docker pull mysql:8.4
+          docker pull rabbitmq:3.13-management-alpine
+
+      - name: Smoke-test Docker Compose deployment and Actuator health check
+        env:
+          APP_IMAGE: ${{ steps.meta.outputs.app_image }}
+          IMAGE_TAG: ${{ steps.meta.outputs.sha_tag }}
+          DB_USERNAME: ${{ secrets.CI_DB_USERNAME || 'paylink_user' }}
+          DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD || 'paylink123' }}
+          MYSQL_ROOT_PASSWORD: ${{ secrets.CI_MYSQL_ROOT_PASSWORD || 'root123' }}
+          RABBITMQ_USERNAME: ${{ secrets.CI_RABBITMQ_USERNAME || 'paylink_mq' }}
+          RABBITMQ_PASSWORD: ${{ secrets.CI_RABBITMQ_PASSWORD || 'paylink_mq_pass' }}
+        run: |
+          trap 'docker compose down -v' EXIT
+          docker compose up -d mysql rabbitmq
+          docker compose up -d --no-build app
+          if ! ./scripts/health-check.sh; then
+            echo "=== PayLink App Container Logs (health check failed) ==="
+            docker compose logs --tail=100 app
+            exit 1
+          fi
+
+  deploy-release-bundle:
+    name: Prepare Main Deployment Bundle (Local CD Target)
+    needs: [ ci, docker ]
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare deployment metadata
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          printf "repository=%s\nbranch=%s\ncommit=%s\nrecommended_image_tag=sha-%s\ngenerated_utc=%s\n" \
+            "${GITHUB_REPOSITORY}" "${GITHUB_REF_NAME}" "${GITHUB_SHA}" "${SHORT_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > release-manifest.txt
+          echo "Note: No self-hosted runner is connected to a team laptop."
+          echo "Run ./scripts/deploy-local.sh sha-${SHORT_SHA} (Linux/macOS) or .\scripts\deploy-local.ps1 -Tag sha-${SHORT_SHA} (Windows) on the target host."
+
+      - name: Upload local deployment & rollback bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: paylink-deployment-bundle-sha-${{ github.sha }}
+          path: |
+            release-manifest.txt
+            Dockerfile
+            docker-compose.yml
+            .env.example
+            scripts/
+            docs/deployment-and-rollback.md
+            docs/cicd-pipeline.md

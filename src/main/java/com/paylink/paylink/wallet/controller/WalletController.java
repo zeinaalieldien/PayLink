@@ -26,12 +26,12 @@ import java.util.UUID;
 /**
  * Customer wallet balance, ledger history, top-up, P2P, and hold lifecycle endpoints.
  */
-@RestController
+@RestController //take requests and give response "spring rest controller"
 @RequestMapping("/api/wallets")
 public class WalletController {
 
 	private final WalletService walletService;
-	private final CurrentActorProvider currentActorProvider;
+	private final CurrentActorProvider currentActorProvider; //who is creating the request
 
 	public WalletController(WalletService walletService, CurrentActorProvider currentActorProvider) {
 		this.walletService = walletService;
