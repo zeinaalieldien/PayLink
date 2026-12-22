@@ -56,3 +56,7 @@ For versioned deployments, environment overrides (`.env.example`), automated hea
 - **CI/CD Pipeline Documentation:** [`docs/cicd-pipeline.md`](./docs/cicd-pipeline.md)
 - **Deployment & Rollback Scripts Runbook:** [`docs/deployment-and-rollback.md`](./docs/deployment-and-rollback.md)
 - **Person 4 AI Prompt Log (Phase 2):** [`docs/prompt-log-person4.md`](./docs/prompt-log-person4.md)
+
+
+### Project Demo Video
+- **Complete Project Demo:** [Watch on Google Drive](https://drive.google.com/file/d/1QacYkhEtIk2fuVcziGzk_JKs07uJYb1e/view?usp=sharing)
