@@ -90,10 +90,10 @@ jobs:
         run: ./mvnw -B clean test-compile checkstyle:check
 
       - name: Run unit and controller slice tests
-        run: ./mvnw -B test "-Dtest=!*IntegrationTest,!*Tests" -DfailIfNoTests=true
+        run: ./mvnw -B test "-Dtest=!*IntegrationTest,!*VerificationTest,!*Tests" -DfailIfNoTests=true
 
       - name: Run integration tests (MySQL & RabbitMQ)
-        run: ./mvnw -B test "-Dtest=*IntegrationTest,*Tests" -DfailIfNoTests=true
+        run: ./mvnw -B test "-Dtest=*IntegrationTest,*VerificationTest,*Tests" -DfailIfNoTests=true
 
       - name: Generate JaCoCo report and enforce coverage gates (>70% domain & 80% core)
         run: ./mvnw -B jacoco:report jacoco:check@scoped-check jacoco:check@domain-coverage-check
