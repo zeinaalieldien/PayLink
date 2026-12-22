@@ -43,7 +43,7 @@ public class LedgerEntry {
 	private UUID journalId;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "wallet_id", nullable = false, updatable = false)
+	@JoinColumn(name = "wallet_id", nullable = false, updatable = false) //FK to wallet table 
 	private Wallet wallet;
 
 	@JdbcTypeCode(SqlTypes.CHAR)
@@ -73,13 +73,14 @@ public class LedgerEntry {
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
-	@PrePersist
+	@PrePersist //before saving 
 	void prePersist() {
 		if (createdAt == null) {
 			createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
 		}
 	}
 
+//immutable so no update or remove so we throw error 
 	@PreUpdate
 	@PreRemove
 	void preventMutation() {

@@ -52,7 +52,7 @@ public final class WalletDtos {
 	) {
 	}
 
-	public record AgentCashRequest(
+	public record AgentCashRequest( //cash-in & cash-out
 			@NotNull(message = "Customer user ID is required")
 			UUID customerUserId,
 			@NotNull(message = "Amount is required")
@@ -73,7 +73,7 @@ public final class WalletDtos {
 	) {
 	}
 
-	public record HoldResolutionRequest(
+	public record HoldResolutionRequest( //release & settle holds
 			@NotNull(message = "Wallet ID is required")
 			UUID walletId,
 			@NotNull(message = "Amount is required")
